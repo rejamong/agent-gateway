@@ -1,0 +1,90 @@
+# agent-gateway Deployment.
+#
+# Single replica on purpose:
+#  - one shared credential account (not multi-tenant),
+#  - the creds PVC is ReadWriteOnce (cannot multi-attach across nodes),
+#  - MAX_CONCURRENCY defaults to 1.
+# strategy: Recreate avoids a rolling update transiently attaching the RWO volume
+# to two pods at once.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-gateway
+  labels:
+    app: agent-gateway
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: agent-gateway
+  template:
+    metadata:
+      labels:
+        app: agent-gateway
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000          # make the PVC group-writable by the app user
+      containers:
+        - name: agent-gateway
+          # Build and push this image first (see README.md), or override the tag
+          # via kustomization.yaml. For local clusters, load the image instead.
+          image: ghcr.io/rejamong/agent-gateway:0.142.2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          env:
+            - { name: LISTEN_ADDR, value: "0.0.0.0:8080" }
+            - { name: HOME, value: "/home/app" }
+            - { name: CODEX_HOME, value: "/home/app/.codex" }
+            - { name: WORKSPACE_ROOT, value: "/tmp/agent" }
+            - { name: DEFAULT_TOOL, value: "claude" }
+            # File-based auth (subscription accounts). Tokens refresh onto the PVC.
+            - { name: CLAUDE_AUTH_MODE, value: "oauth_volume" }
+            - { name: CODEX_AUTH_MODE, value: "chatgpt_volume" }
+            # Pin a model slug valid for the account (see repo README "Codex model caveat").
+            - { name: DEFAULT_CODEX_MODEL, value: "gpt-5.3-codex-spark" }
+            - { name: MAX_CONCURRENCY, value: "1" }
+            - { name: API_TOKEN_FILE, value: "/run/secrets/api_token" }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "2Gi"
+            limits:
+              memory: "6Gi"
+          volumeMounts:
+            - { name: creds, mountPath: /home/app/.claude, subPath: .claude }            # RW: OAuth refresh
+            - { name: creds, mountPath: /home/app/.claude.json, subPath: .claude.json }   # RW: onboarding state
+            - { name: creds, mountPath: /home/app/.codex, subPath: .codex }               # RW: auth refresh
+            - { name: token, mountPath: /run/secrets/api_token, subPath: api_token, readOnly: true }
+            - { name: scratch, mountPath: /tmp }
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8080 }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8080 }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+      volumes:
+        - name: creds
+          persistentVolumeClaim:
+            claimName: agent-gateway-creds
+        - name: token
+          secret:
+            secretName: agent-gateway-token
+        - name: scratch
+          emptyDir:
+            sizeLimit: 2Gi

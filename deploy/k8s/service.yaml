@@ -1,0 +1,20 @@
+# Internal-only Service. Other pods reach the gateway at:
+#   http://agent-gateway.<namespace>.svc.cluster.local:8080
+#
+# Do NOT change this to type: LoadBalancer or attach a public Ingress: the
+# gateway speaks plain HTTP, authenticates with a single static bearer token, and
+# runs CLIs that can write files. Keep it inside the trusted cluster network.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-gateway
+  labels:
+    app: agent-gateway
+spec:
+  type: ClusterIP
+  selector:
+    app: agent-gateway
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

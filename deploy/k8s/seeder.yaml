@@ -1,0 +1,41 @@
+# One-off helper pod to seed credentials onto the agent-gateway-creds PVC.
+#
+# Two ways to use it (see README.md):
+#   A) Copy existing working creds from your machine with `kubectl cp` (seed.sh).
+#   B) Log in headlessly INSIDE this pod (no browser redirect):
+#        kubectl exec -it agent-gateway-seeder -- sh
+#        export HOME=/seed CODEX_HOME=/seed/.codex
+#        codex login --device-auth     # open the printed URL+code on your phone
+#        claude                         # complete the Claude login flow
+#
+# Mounts the whole PVC at /seed so the on-disk layout becomes:
+#   /seed/.claude/.credentials.json   /seed/.claude.json   /seed/.codex/auth.json
+# which matches the Deployment subPath mounts. Delete this pod after seeding.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent-gateway-seeder
+  labels:
+    app: agent-gateway
+    role: seeder
+spec:
+  restartPolicy: Never
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 1000
+    runAsGroup: 1000
+    fsGroup: 1000
+  containers:
+    - name: seeder
+      image: ghcr.io/rejamong/agent-gateway:0.142.2
+      imagePullPolicy: IfNotPresent
+      command: ["sh", "-c", "sleep 86400"]
+      env:
+        - { name: HOME, value: "/seed" }
+        - { name: CODEX_HOME, value: "/seed/.codex" }
+      volumeMounts:
+        - { name: creds, mountPath: /seed }
+  volumes:
+    - name: creds
+      persistentVolumeClaim:
+        claimName: agent-gateway-creds

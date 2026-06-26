@@ -1,0 +1,13 @@
+# Apply the gateway (PVC + Deployment + Service) with:
+#   kubectl apply -k deploy/k8s
+# The seeder Pod and the api_token Secret are intentionally NOT included here:
+# run ./seed.sh (or apply seeder.yaml) once before the first deploy.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - pvc.yaml
+  - deployment.yaml
+  - service.yaml
+images:
+  - name: ghcr.io/rejamong/agent-gateway
+    newTag: 0.142.2

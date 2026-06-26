@@ -280,6 +280,18 @@ Never bind a public IP. The LAN address is typically DHCP and may change.
 
 ---
 
+## Kubernetes
+
+Manifests for an internal, single-account cluster deployment live in
+[`deploy/k8s/`](deploy/k8s/) (PVC + Deployment + Service + a credential seeder).
+Because OAuth login cannot run in a headless pod, you bootstrap credentials once
+(copy a working `./creds` tree with `deploy/k8s/seed.sh`, or `codex login
+--device-auth` inside the seeder pod) onto a writable PVC so refreshed tokens
+persist across restarts. `ClusterIP` only — never a public Ingress. See
+[deploy/k8s/README.md](deploy/k8s/README.md).
+
+---
+
 ## Security model
 
 - **Single-user, trusted host only.** Not multi-tenant; do not expose publicly.

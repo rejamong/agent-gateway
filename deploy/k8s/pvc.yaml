@@ -1,0 +1,22 @@
+# Durable, writable store for the CLI credential trees.
+#
+# Why a PVC (not a Secret): Claude (oauth_volume) and Codex (chatgpt_volume)
+# refresh their access tokens and write the new values back into
+# .claude/.credentials.json and .codex/auth.json. A k8s Secret mounts read-only,
+# so refresh would fail; a PVC is writable AND survives pod restarts/reschedules.
+#
+# Only the static API bearer token lives in a Secret (see README.md), because it
+# never changes and needs no write-back.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agent-gateway-creds
+  labels:
+    app: agent-gateway
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
+  # storageClassName: ""   # uncomment + set to pin a specific StorageClass
