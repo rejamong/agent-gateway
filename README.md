@@ -348,3 +348,7 @@ internal/httpapi/    # router, handlers, bearer auth, limiter, error→HTTP mapp
 ```
 
 See `agent-gateway-design-revised.md` for the full design rationale.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
