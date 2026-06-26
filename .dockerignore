@@ -1,0 +1,9 @@
+.git
+.gitignore
+*.md
+creds
+testdata
+**/*_test.go
+docker-compose.yml
+.dockerignore
+Dockerfile

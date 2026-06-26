@@ -1,0 +1,22 @@
+# Build output
+/service
+/out
+*.test
+
+# Local credentials and secrets — never commit
+/creds/
+*.credentials.json
+.claude.json
+auth.json
+*_token
+*_FILE
+
+# Workspace scratch
+/tmp/agent/
+
+# Agent tooling state (oh-my-claudecode / PDCA session files)
+.bkit-memory.json
+.pdca-status.json
+
+# OS / editor
+.DS_Store

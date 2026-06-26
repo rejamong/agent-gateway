@@ -1,0 +1,55 @@
+services:
+  agent-gateway:
+    build:
+      context: .
+      args:
+        # Pin exact versions; Claude Code must be >= 2.1.187.
+        CLAUDE_CODE_VERSION: "2.1.187"
+        CODEX_VERSION: "0.142.2"
+    # Host bind defaults to loopback. Expose to the LAN ONLY by setting BIND_IP to
+    # a private LAN address (e.g. BIND_IP=192.168.45.130). NEVER bind a public IP.
+    ports:
+      - "${BIND_IP:-127.0.0.1}:8080:8080"
+    user: "1000:1000"
+    mem_limit: 6g
+    environment:
+      - LISTEN_ADDR=0.0.0.0:8080
+      - DEFAULT_TOOL=claude
+      # Pin the default models. If unset, each CLI uses its OWN configured
+      # default, which can be a stale/wrong slug for your account (a ChatGPT
+      # account rejects unknown models with HTTP 400). For Codex, pick a slug
+      # from $CODEX_HOME/models_cache.json (e.g. gpt-5.3-codex-spark, gpt-5.5).
+      # - DEFAULT_CLAUDE_MODEL=
+      - DEFAULT_CODEX_MODEL=gpt-5.3-codex-spark
+      - HOME=/home/app
+      - CODEX_HOME=/home/app/.codex
+      - WORKSPACE_ROOT=/tmp/agent
+      - MAX_CONCURRENCY=1
+      - CLAUDE_AUTH_MODE=oauth_volume
+      - CODEX_AUTH_MODE=chatgpt_volume
+      # Prefer *_FILE secret mounts over inline values. Do NOT set
+      # API_TOKEN/ANTHROPIC_API_KEY/CODEX_API_KEY here unless the container
+      # environment is trusted; the executor still strips them from unrelated
+      # child processes via the per-tool env allowlist.
+      - API_TOKEN_FILE=/run/secrets/api_token
+    volumes:
+      # Bind-mounted credential layout under ./creds (gitignored). Seed it once:
+      #   creds/claude/.credentials.json  (Claude OAuth; from `claude setup-token`
+      #     or the host login), creds/.claude.json (onboarding state),
+      #   creds/codex/auth.json + creds/codex/config.toml (from `codex login`).
+      - ./creds/claude:/home/app/.claude
+      - ./creds/.claude.json:/home/app/.claude.json
+      - ./creds/codex:/home/app/.codex
+      - ./creds/api_token:/run/secrets/api_token:ro
+    read_only: false
+    tmpfs:
+      - /tmp:size=2g,mode=1777
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+# Named volumes are not used: credentials live in the bind-mounted ./creds tree
+# so they are easy to inspect, rotate, and back up for single-user operation.
