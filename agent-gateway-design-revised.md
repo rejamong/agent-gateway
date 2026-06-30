@@ -669,7 +669,7 @@ services:
       - HOME=/home/app
       - CODEX_HOME=/home/app/.codex
       - WORKSPACE_ROOT=/tmp/agent
-      - MAX_CONCURRENCY=1
+      - MAX_CONCURRENCY=3
       - CLAUDE_AUTH_MODE=oauth_volume
       - CODEX_AUTH_MODE=chatgpt_volume
       # Do not set API_TOKEN/ANTHROPIC_API_KEY/CODEX_API_KEY here unless
@@ -687,8 +687,9 @@ volumes:
   codex-home:
 ```
 
-Memory note: if the container limit is `6g`, default `MAX_CONCURRENCY` should be
-`1`. Raise concurrency only after measuring real per-run memory use.
+Memory note: each parallel run spawns a full CLI process, so size
+`MAX_CONCURRENCY` to the container memory budget. With a `6g` limit, `3` is a
+safe starting point; measure real per-run memory before going higher.
 
 ### Network policy placement
 
@@ -708,8 +709,11 @@ agent-controlled commands.
 
 Each request spawns a heavyweight CLI process. Bound every dimension:
 
-- **Concurrency:** semaphore size from `MAX_CONCURRENCY`. Default `1` for a 6GB
-  container; consider `2` only with substantially more memory.
+- **Concurrency:** semaphore size from `MAX_CONCURRENCY`. Runs execute in
+  parallel, each in a private per-run `HOME`/`CODEX_HOME` seeded with a copy of
+  the credential files, so concurrent token refreshes cannot corrupt the shared
+  store; refreshed credentials are written back newest-wins under a lock. Bound
+  the value by container memory and the single account's provider rate limits.
 - **Queueing:** wait up to `QUEUE_TIMEOUT_S`, then return `503 overloaded`.
 - **Per-call timeout:** always set one. Default `300s`; cap at `MAX_TIMEOUT_S`.
 - **Request size:** `MAX_BODY_BYTES`.

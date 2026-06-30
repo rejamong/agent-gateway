@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -24,7 +25,7 @@ type Tool struct {
 	Name  string
 	Bin   string
 	Args  func(prompt, model, workdir, finalPath string) []string
-	Env   func(workdir string) []string
+	Env   func(workdir, home, codexHome string) []string
 	Parse func(stdout []byte, finalPath string) (string, *Usage, *RunError)
 }
 
@@ -44,8 +45,10 @@ type RunRequest struct {
 type Engine struct {
 	cfg          *config.Config
 	settingsPath string
+	homesRoot    string
 	tools        map[string]*Tool
 	scrub        *scrubber
+	credMu       sync.RWMutex
 }
 
 // NewEngine generates the gateway-owned Claude settings file and wires the tools.
@@ -57,6 +60,7 @@ func NewEngine(cfg *config.Config) (*Engine, error) {
 	e := &Engine{
 		cfg:          cfg,
 		settingsPath: settingsPath,
+		homesRoot:    homesRoot(cfg),
 		scrub:        newScrubber(cfg.Secrets()),
 	}
 	e.tools = buildTools(cfg, settingsPath)
@@ -83,11 +87,26 @@ func (e *Engine) Run(ctx context.Context, req RunRequest) (*RunResult, *RunError
 	if !retain {
 		defer func() { _ = RemoveWorkspace(workdir) }()
 	}
+	// Per-run isolated credential home: each run reads/writes its own copy of
+	// the auth files so concurrent runs cannot corrupt the shared credential
+	// store. It lives outside WorkspaceRoot because the Claude sandbox re-allows
+	// reads under WorkspaceRoot.
+	runHome := filepath.Join(e.homesRoot, req.RunID)
+	runCodexHome := filepath.Join(runHome, ".codex")
+	snap, err := e.seedRunHome(runHome, runCodexHome)
+	if err != nil {
+		return nil, NewRunError(ErrInternal, err.Error())
+	}
+	defer func() {
+		e.writeBackCreds(runHome, runCodexHome, snap)
+		_ = RemoveWorkspace(runHome) // always: holds copies of credentials
+	}()
+
 	finalPath := filepath.Join(workdir, finalFileName)
 
 	cmd := exec.CommandContext(ctx, tool.Bin, tool.Args(req.Prompt, req.Model, workdir, finalPath)...)
 	cmd.Dir = workdir
-	cmd.Env = tool.Env(workdir)
+	cmd.Env = tool.Env(workdir, runHome, runCodexHome)
 	if req.Context != "" {
 		cmd.Stdin = strings.NewReader(req.Context)
 	}
@@ -223,7 +242,7 @@ func buildTools(cfg *config.Config, settingsPath string) map[string]*Tool {
 			Args: func(prompt, model, workdir, finalPath string) []string {
 				return claudeArgs(cfg, settingsPath, prompt, model)
 			},
-			Env:   func(workdir string) []string { return claudeEnv(cfg, workdir) },
+			Env:   func(workdir, home, codexHome string) []string { return claudeEnv(cfg, workdir, home, codexHome) },
 			Parse: parseClaude,
 		},
 		config.ToolCodex: {
@@ -232,7 +251,7 @@ func buildTools(cfg *config.Config, settingsPath string) map[string]*Tool {
 			Args: func(prompt, model, workdir, finalPath string) []string {
 				return codexArgs(cfg, prompt, model, workdir, finalPath)
 			},
-			Env:   func(workdir string) []string { return codexEnv(cfg, workdir) },
+			Env:   func(workdir, home, codexHome string) []string { return codexEnv(cfg, workdir, home, codexHome) },
 			Parse: newCodexParser(cfg.MaxFinalBytes),
 		},
 	}
@@ -280,10 +299,10 @@ func codexArgs(cfg *config.Config, prompt, model, workdir, finalPath string) []s
 	return args
 }
 
-func baseEnv(cfg *config.Config, workdir string) []string {
+func baseEnv(cfg *config.Config, workdir, home, codexHome string) []string {
 	env := []string{
-		"HOME=" + cfg.Home,
-		"CODEX_HOME=" + cfg.CodexHome,
+		"HOME=" + home,
+		"CODEX_HOME=" + codexHome,
 		"PATH=" + cfg.ChildPath,
 		"LANG=C.UTF-8",
 		"LC_ALL=C.UTF-8",
@@ -302,8 +321,8 @@ func baseEnv(cfg *config.Config, workdir string) []string {
 	return env
 }
 
-func claudeEnv(cfg *config.Config, workdir string) []string {
-	env := baseEnv(cfg, workdir)
+func claudeEnv(cfg *config.Config, workdir, home, codexHome string) []string {
+	env := baseEnv(cfg, workdir, home, codexHome)
 	switch cfg.ClaudeAuthMode {
 	case config.ClaudeAPIKey:
 		env = append(env, "ANTHROPIC_API_KEY="+cfg.AnthropicAPIKey)
@@ -313,8 +332,8 @@ func claudeEnv(cfg *config.Config, workdir string) []string {
 	return env
 }
 
-func codexEnv(cfg *config.Config, workdir string) []string {
-	env := baseEnv(cfg, workdir)
+func codexEnv(cfg *config.Config, workdir, home, codexHome string) []string {
+	env := baseEnv(cfg, workdir, home, codexHome)
 	switch cfg.CodexAuthMode {
 	case config.CodexAPIKey:
 		env = append(env, "CODEX_API_KEY="+cfg.CodexAPIKey)

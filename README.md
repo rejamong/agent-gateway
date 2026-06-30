@@ -201,7 +201,7 @@ plain `NAME`.
 | `DEFAULT_TOOL` | tool when a request omits it | `claude` |
 | `DEFAULT_TIMEOUT_S` | per-call timeout | `300` |
 | `MAX_TIMEOUT_S` | ceiling on request timeout | `1800` |
-| `MAX_CONCURRENCY` | concurrent runs (semaphore size) | `1` |
+| `MAX_CONCURRENCY` | parallel runs; each gets an isolated per-run credential home | `1` (compose sets `3`) |
 | `QUEUE_TIMEOUT_S` | wait for a free slot before `overloaded` | `30` |
 | `WORKSPACE_ROOT` | scratch parent dir | `/tmp/agent` |
 | `DEBUG_RETAIN_WORKSPACE` | keep scratch dirs for debugging | `false` |
@@ -306,9 +306,12 @@ persist across restarts. `ClusterIP` only — never a public Ingress. See
   `bypassPermissions` but a load-bearing `permissions.deny` list blocks reading
   credential/config paths — deny rules apply even in bypass mode. (Requires
   Claude Code ≥ 2.1.187 for the `sandbox.credentials` block.)
-- **Bounded concurrency + timeouts:** a single slot (default) serializes runs;
-  overflow waits up to `QUEUE_TIMEOUT_S` then returns `overloaded`. Timeouts kill
-  the whole process group.
+- **Bounded concurrency + per-run credential isolation:** `MAX_CONCURRENCY`
+  slots run in parallel; each run gets its own copy of the credential files in a
+  private `HOME`/`CODEX_HOME` (outside the workspace, denied to the agent), so
+  concurrent runs never corrupt the shared store. Refreshed tokens are written
+  back newest-wins under a lock. Overflow waits up to `QUEUE_TIMEOUT_S` then
+  returns `overloaded`; timeouts kill the whole process group.
 - Prompts are passed as argv and are visible in `ps`/`/proc` on the host —
   acceptable for single-user, noted for awareness.
 

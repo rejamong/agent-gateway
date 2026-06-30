@@ -24,7 +24,11 @@ services:
       - HOME=/home/app
       - CODEX_HOME=/home/app/.codex
       - WORKSPACE_ROOT=/tmp/agent
-      - MAX_CONCURRENCY=1
+      # Safe to raise: each run gets an isolated per-run HOME/CODEX_HOME copy of
+      # the credentials, so concurrent runs never corrupt the shared store;
+      # refreshed tokens are written back newest-wins under a lock. Bound it by
+      # memory (mem_limit) and the single account's provider rate limits.
+      - MAX_CONCURRENCY=3
       - CLAUDE_AUTH_MODE=oauth_volume
       - CODEX_AUTH_MODE=chatgpt_volume
       # Prefer *_FILE secret mounts over inline values. Do NOT set

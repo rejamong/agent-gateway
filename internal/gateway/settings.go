@@ -56,10 +56,12 @@ type claudeCredEnvVar struct {
 // inside the per-run scratch dir.
 func buildClaudeSettings(cfg *config.Config) claudeSettings {
 	home := cfg.Home
+	hr := homesRoot(cfg)
 	return claudeSettings{
 		Permissions: claudePermissions{
 			Deny: []string{
 				"Read(" + home + "/.claude/**)",
+				"Read(" + hr + "/**)",
 				"Read(" + home + "/.claude.json)",
 				"Read(" + home + "/.codex/**)",
 				"Read(" + home + "/.ssh/**)",
@@ -73,7 +75,7 @@ func buildClaudeSettings(cfg *config.Config) claudeSettings {
 			FailIfUnavailable:        true,
 			AllowUnsandboxedCommands: false,
 			Filesystem: claudeSandboxFilesystem{
-				DenyRead:  []string{home + "/"},
+				DenyRead:  []string{home + "/", hr + "/"},
 				AllowRead: []string{cfg.WorkspaceRoot},
 			},
 			Credentials: claudeSandboxCreds{

@@ -213,7 +213,7 @@ func TestClaudeNonZeroExitInbandAuth(t *testing.T) {
 func TestBaseEnvIdentityPassthrough(t *testing.T) {
 	t.Setenv("USER", "tester")
 	t.Setenv("LOGNAME", "")
-	env := baseEnv(testConfig(t), t.TempDir())
+	env := baseEnv(testConfig(t), t.TempDir(), "/h", "/h/.codex")
 	var hasUser, hasEmptyLogname bool
 	for _, kv := range env {
 		if kv == "USER=tester" {
